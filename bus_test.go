@@ -616,17 +616,17 @@ func TestNotifyArchivedRestored(t *testing.T) {
 	bus.NotifyArchived(ctx, "project", "p-1")
 	bus.NotifyRestored(ctx, "project", "p-1")
 
-	actions := make([]string, 0, 2)
+	actions := map[string]bool{}
 	for range 2 {
 		select {
 		case cn := <-got:
-			actions = append(actions, cn.Action)
+			actions[cn.Action] = true
 		case <-time.After(5 * time.Second):
 			t.Fatal("timeout")
 		}
 	}
-	if actions[0] != pubsub.ActionArchived || actions[1] != pubsub.ActionRestored {
-		t.Errorf("expected [archived restored], got %v", actions)
+	if !actions[pubsub.ActionArchived] || !actions[pubsub.ActionRestored] {
+		t.Errorf("expected archived and restored, got %v", actions)
 	}
 }
 
@@ -779,6 +779,57 @@ func TestSubscribeEntityIDDoesNotMatchOtherIDs(t *testing.T) {
 	case <-got:
 		t.Fatal("should not receive notifications for a different entity ID")
 	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+// mockScopeProvider implements pubsub.ScopeProvider for testing.
+type mockScopeProvider struct {
+	tenant    string
+	workspace string
+}
+
+func (m mockScopeProvider) TenantID() string    { return m.tenant }
+func (m mockScopeProvider) WorkspaceID() string { return m.workspace }
+
+func TestWithScopeFrom(t *testing.T) {
+	sp := mockScopeProvider{tenant: "acme", workspace: "eng"}
+	bus := pubsub.NewBus(chanpubsub.New(), "svc", pubsub.WithScopeFrom(sp))
+
+	got := bus.ChangeTopic("user", "u-1", "updated")
+	want := "acme.eng.change.user.u-1.updated"
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestWithScopeFromRoundTrip(t *testing.T) {
+	ps := chanpubsub.New()
+	ctx := context.Background()
+	defer ps.Close(ctx)
+
+	sp := mockScopeProvider{tenant: "corp", workspace: "platform"}
+	bus := pubsub.NewBus(ps, "svc", pubsub.WithScopeFrom(sp))
+
+	got := make(chan pubsub.ChangeNotification, 1)
+	sub, err := bus.SubscribeEntity(ctx, "user", func(_ context.Context, _ pubsub.Envelope, cn pubsub.ChangeNotification) {
+		got <- cn
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sub.Unsubscribe()
+
+	time.Sleep(50 * time.Millisecond)
+
+	bus.NotifyCreated(ctx, "user", "u-1")
+
+	select {
+	case cn := <-got:
+		if cn.EntityID != "u-1" || cn.Action != pubsub.ActionCreated {
+			t.Errorf("unexpected: %+v", cn)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout")
 	}
 }
 

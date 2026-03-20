@@ -20,12 +20,26 @@ type Scope struct {
 // BusOption configures a Bus.
 type BusOption func(*Bus)
 
+// ScopeProvider is implemented by types that carry tenant and workspace
+// information, such as identity.Context. This allows the Bus to extract
+// scope without importing the identity package directly.
+type ScopeProvider interface {
+	TenantID() string
+	WorkspaceID() string
+}
+
 // WithScope sets the tenant and workspace scope for the Bus.
 // All published topics are prefixed with "<tenant>.<workspace>.".
 func WithScope(tenant, workspace string) BusOption {
 	return func(b *Bus) {
 		b.scope = Scope{Tenant: tenant, Workspace: workspace}
 	}
+}
+
+// WithScopeFrom extracts tenant and workspace from a ScopeProvider,
+// typically an identity.Context retrieved via identity.FromContext(ctx).
+func WithScopeFrom(sp ScopeProvider) BusOption {
+	return WithScope(sp.TenantID(), sp.WorkspaceID())
 }
 
 // Bus provides typed messaging on top of a PubSub transport.

@@ -82,6 +82,26 @@ defer bus.Close(ctx)
 - **`"order-service"`** — identifies the source in every envelope.
 - **`WithScope`** — prefixes all topics with `<tenant>.<workspace>`.
 
+### Scope from Identity Context
+
+If you use [`github.com/laenen-partners/identity`](https://github.com/laenen-partners/identity), the Bus can extract tenant and workspace automatically:
+
+```go
+import "github.com/laenen-partners/identity"
+
+id := identity.MustFromContext(ctx)
+bus := pubsub.NewBus(ps, "order-service", pubsub.WithScopeFrom(id))
+```
+
+Any type implementing the `ScopeProvider` interface works:
+
+```go
+type ScopeProvider interface {
+    TenantID() string
+    WorkspaceID() string
+}
+```
+
 ## Topic Conventions
 
 All topics follow a scoped, dot-separated hierarchy:
