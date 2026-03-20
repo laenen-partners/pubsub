@@ -529,6 +529,277 @@ func TestSubscribeManyEventsRollbackOnError(t *testing.T) {
 	}
 }
 
+func TestNotifyCreated(t *testing.T) {
+	bus := newTestBus()
+	ctx := context.Background()
+	defer bus.Close(ctx)
+
+	got := make(chan pubsub.ChangeNotification, 1)
+	sub, _ := bus.SubscribeEntity(ctx, "user", func(_ context.Context, _ pubsub.Envelope, cn pubsub.ChangeNotification) {
+		got <- cn
+	})
+	defer sub.Unsubscribe()
+	time.Sleep(50 * time.Millisecond)
+
+	bus.NotifyCreated(ctx, "user", "u-1")
+
+	select {
+	case cn := <-got:
+		if cn.Action != pubsub.ActionCreated || cn.EntityID != "u-1" {
+			t.Errorf("unexpected: %+v", cn)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout")
+	}
+}
+
+func TestNotifyUpdated(t *testing.T) {
+	bus := newTestBus()
+	ctx := context.Background()
+	defer bus.Close(ctx)
+
+	got := make(chan pubsub.ChangeNotification, 1)
+	sub, _ := bus.SubscribeEntityID(ctx, "user", "u-1", func(_ context.Context, _ pubsub.Envelope, cn pubsub.ChangeNotification) {
+		got <- cn
+	})
+	defer sub.Unsubscribe()
+	time.Sleep(50 * time.Millisecond)
+
+	bus.NotifyUpdated(ctx, "user", "u-1")
+
+	select {
+	case cn := <-got:
+		if cn.Action != pubsub.ActionUpdated {
+			t.Errorf("expected updated, got %q", cn.Action)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout")
+	}
+}
+
+func TestNotifyDeleted(t *testing.T) {
+	bus := newTestBus()
+	ctx := context.Background()
+	defer bus.Close(ctx)
+
+	got := make(chan pubsub.ChangeNotification, 1)
+	sub, _ := bus.SubscribeEntity(ctx, "order", func(_ context.Context, _ pubsub.Envelope, cn pubsub.ChangeNotification) {
+		got <- cn
+	})
+	defer sub.Unsubscribe()
+	time.Sleep(50 * time.Millisecond)
+
+	bus.NotifyDeleted(ctx, "order", "o-1")
+
+	select {
+	case cn := <-got:
+		if cn.Action != pubsub.ActionDeleted {
+			t.Errorf("expected deleted, got %q", cn.Action)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout")
+	}
+}
+
+func TestNotifyArchivedRestored(t *testing.T) {
+	bus := newTestBus()
+	ctx := context.Background()
+	defer bus.Close(ctx)
+
+	got := make(chan pubsub.ChangeNotification, 2)
+	sub, _ := bus.SubscribeEntityID(ctx, "project", "p-1", func(_ context.Context, _ pubsub.Envelope, cn pubsub.ChangeNotification) {
+		got <- cn
+	})
+	defer sub.Unsubscribe()
+	time.Sleep(50 * time.Millisecond)
+
+	bus.NotifyArchived(ctx, "project", "p-1")
+	bus.NotifyRestored(ctx, "project", "p-1")
+
+	actions := make([]string, 0, 2)
+	for range 2 {
+		select {
+		case cn := <-got:
+			actions = append(actions, cn.Action)
+		case <-time.After(5 * time.Second):
+			t.Fatal("timeout")
+		}
+	}
+	if actions[0] != pubsub.ActionArchived || actions[1] != pubsub.ActionRestored {
+		t.Errorf("expected [archived restored], got %v", actions)
+	}
+}
+
+func TestNotifyManyCreated(t *testing.T) {
+	bus := newTestBus()
+	ctx := context.Background()
+	defer bus.Close(ctx)
+
+	var mu sync.Mutex
+	var received []pubsub.ChangeNotification
+
+	sub, _ := bus.SubscribeEntity(ctx, "user", func(_ context.Context, _ pubsub.Envelope, cn pubsub.ChangeNotification) {
+		mu.Lock()
+		received = append(received, cn)
+		mu.Unlock()
+	})
+	defer sub.Unsubscribe()
+	time.Sleep(50 * time.Millisecond)
+
+	bus.NotifyManyCreated(ctx, "user", []string{"u-1", "u-2", "u-3"})
+
+	time.Sleep(500 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(received) != 3 {
+		t.Fatalf("expected 3, got %d", len(received))
+	}
+	for _, cn := range received {
+		if cn.Action != pubsub.ActionCreated {
+			t.Errorf("expected created, got %q", cn.Action)
+		}
+	}
+}
+
+func TestNotifyManyUpdated(t *testing.T) {
+	bus := newTestBus()
+	ctx := context.Background()
+	defer bus.Close(ctx)
+
+	var mu sync.Mutex
+	var received []pubsub.ChangeNotification
+
+	sub, _ := bus.SubscribeEntity(ctx, "user", func(_ context.Context, _ pubsub.Envelope, cn pubsub.ChangeNotification) {
+		mu.Lock()
+		received = append(received, cn)
+		mu.Unlock()
+	})
+	defer sub.Unsubscribe()
+	time.Sleep(50 * time.Millisecond)
+
+	bus.NotifyManyUpdated(ctx, "user", []string{"u-1", "u-2"})
+
+	time.Sleep(500 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(received) != 2 {
+		t.Fatalf("expected 2, got %d", len(received))
+	}
+}
+
+func TestNotifyManyDeleted(t *testing.T) {
+	bus := newTestBus()
+	ctx := context.Background()
+	defer bus.Close(ctx)
+
+	var mu sync.Mutex
+	var received []pubsub.ChangeNotification
+
+	sub, _ := bus.SubscribeEntity(ctx, "user", func(_ context.Context, _ pubsub.Envelope, cn pubsub.ChangeNotification) {
+		mu.Lock()
+		received = append(received, cn)
+		mu.Unlock()
+	})
+	defer sub.Unsubscribe()
+	time.Sleep(50 * time.Millisecond)
+
+	bus.NotifyManyDeleted(ctx, "user", []string{"u-1", "u-2"})
+
+	time.Sleep(500 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(received) != 2 {
+		t.Fatalf("expected 2, got %d", len(received))
+	}
+}
+
+func TestNotifyManyArchivedRestored(t *testing.T) {
+	bus := newTestBus()
+	ctx := context.Background()
+	defer bus.Close(ctx)
+
+	var mu sync.Mutex
+	var received []pubsub.ChangeNotification
+
+	sub, _ := bus.SubscribeEntity(ctx, "project", func(_ context.Context, _ pubsub.Envelope, cn pubsub.ChangeNotification) {
+		mu.Lock()
+		received = append(received, cn)
+		mu.Unlock()
+	})
+	defer sub.Unsubscribe()
+	time.Sleep(50 * time.Millisecond)
+
+	bus.NotifyManyArchived(ctx, "project", []string{"p-1", "p-2"})
+	bus.NotifyManyRestored(ctx, "project", []string{"p-3"})
+
+	time.Sleep(500 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(received) != 3 {
+		t.Fatalf("expected 3, got %d", len(received))
+	}
+}
+
+func TestSubscribeEntityDoesNotMatchOtherEntities(t *testing.T) {
+	bus := newTestBus()
+	ctx := context.Background()
+	defer bus.Close(ctx)
+
+	got := make(chan struct{}, 1)
+	sub, _ := bus.SubscribeEntity(ctx, "user", func(_ context.Context, _ pubsub.Envelope, _ pubsub.ChangeNotification) {
+		got <- struct{}{}
+	})
+	defer sub.Unsubscribe()
+	time.Sleep(50 * time.Millisecond)
+
+	bus.NotifyCreated(ctx, "order", "o-1")
+
+	select {
+	case <-got:
+		t.Fatal("should not receive notifications for a different entity")
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+func TestSubscribeEntityIDDoesNotMatchOtherIDs(t *testing.T) {
+	bus := newTestBus()
+	ctx := context.Background()
+	defer bus.Close(ctx)
+
+	got := make(chan struct{}, 1)
+	sub, _ := bus.SubscribeEntityID(ctx, "user", "u-1", func(_ context.Context, _ pubsub.Envelope, _ pubsub.ChangeNotification) {
+		got <- struct{}{}
+	})
+	defer sub.Unsubscribe()
+	time.Sleep(50 * time.Millisecond)
+
+	bus.NotifyUpdated(ctx, "user", "u-999")
+
+	select {
+	case <-got:
+		t.Fatal("should not receive notifications for a different entity ID")
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+func TestActionConstants(t *testing.T) {
+	if pubsub.ActionCreated != "created" {
+		t.Errorf("ActionCreated = %q", pubsub.ActionCreated)
+	}
+	if pubsub.ActionUpdated != "updated" {
+		t.Errorf("ActionUpdated = %q", pubsub.ActionUpdated)
+	}
+	if pubsub.ActionDeleted != "deleted" {
+		t.Errorf("ActionDeleted = %q", pubsub.ActionDeleted)
+	}
+	if pubsub.ActionArchived != "archived" {
+		t.Errorf("ActionArchived = %q", pubsub.ActionArchived)
+	}
+	if pubsub.ActionRestored != "restored" {
+		t.Errorf("ActionRestored = %q", pubsub.ActionRestored)
+	}
+}
+
 func TestCrossTenantWildcard(t *testing.T) {
 	ps := chanpubsub.New()
 	ctx := context.Background()

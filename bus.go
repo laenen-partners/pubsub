@@ -120,6 +120,93 @@ func (b *Bus) SubscribeManyChanges(ctx context.Context, patterns []string, handl
 	return subs, nil
 }
 
+// --- Notify Convenience Methods ---
+
+// NotifyCreated publishes a change notification with ActionCreated.
+func (b *Bus) NotifyCreated(ctx context.Context, entity, entityID string) error {
+	return b.PublishChange(ctx, ChangeNotification{Entity: entity, EntityID: entityID, Action: ActionCreated})
+}
+
+// NotifyUpdated publishes a change notification with ActionUpdated.
+func (b *Bus) NotifyUpdated(ctx context.Context, entity, entityID string) error {
+	return b.PublishChange(ctx, ChangeNotification{Entity: entity, EntityID: entityID, Action: ActionUpdated})
+}
+
+// NotifyDeleted publishes a change notification with ActionDeleted.
+func (b *Bus) NotifyDeleted(ctx context.Context, entity, entityID string) error {
+	return b.PublishChange(ctx, ChangeNotification{Entity: entity, EntityID: entityID, Action: ActionDeleted})
+}
+
+// NotifyArchived publishes a change notification with ActionArchived.
+func (b *Bus) NotifyArchived(ctx context.Context, entity, entityID string) error {
+	return b.PublishChange(ctx, ChangeNotification{Entity: entity, EntityID: entityID, Action: ActionArchived})
+}
+
+// NotifyRestored publishes a change notification with ActionRestored.
+func (b *Bus) NotifyRestored(ctx context.Context, entity, entityID string) error {
+	return b.PublishChange(ctx, ChangeNotification{Entity: entity, EntityID: entityID, Action: ActionRestored})
+}
+
+// NotifyManyCreated publishes change notifications with ActionCreated
+// for multiple entity IDs of the same type.
+func (b *Bus) NotifyManyCreated(ctx context.Context, entity string, entityIDs []string) error {
+	return b.notifyMany(ctx, entity, entityIDs, ActionCreated)
+}
+
+// NotifyManyUpdated publishes change notifications with ActionUpdated
+// for multiple entity IDs of the same type.
+func (b *Bus) NotifyManyUpdated(ctx context.Context, entity string, entityIDs []string) error {
+	return b.notifyMany(ctx, entity, entityIDs, ActionUpdated)
+}
+
+// NotifyManyDeleted publishes change notifications with ActionDeleted
+// for multiple entity IDs of the same type.
+func (b *Bus) NotifyManyDeleted(ctx context.Context, entity string, entityIDs []string) error {
+	return b.notifyMany(ctx, entity, entityIDs, ActionDeleted)
+}
+
+// NotifyManyArchived publishes change notifications with ActionArchived
+// for multiple entity IDs of the same type.
+func (b *Bus) NotifyManyArchived(ctx context.Context, entity string, entityIDs []string) error {
+	return b.notifyMany(ctx, entity, entityIDs, ActionArchived)
+}
+
+// NotifyManyRestored publishes change notifications with ActionRestored
+// for multiple entity IDs of the same type.
+func (b *Bus) NotifyManyRestored(ctx context.Context, entity string, entityIDs []string) error {
+	return b.notifyMany(ctx, entity, entityIDs, ActionRestored)
+}
+
+func (b *Bus) notifyMany(ctx context.Context, entity string, entityIDs []string, action string) error {
+	changes := make([]ChangeNotification, len(entityIDs))
+	for i, id := range entityIDs {
+		changes[i] = ChangeNotification{Entity: entity, EntityID: id, Action: action}
+	}
+	return b.PublishChanges(ctx, changes)
+}
+
+// --- Subscribe Convenience Methods ---
+
+// SubscribeEntity subscribes to all changes for an entity type within
+// the bus's scope. Ideal for list views that need to refresh on any
+// mutation (created, updated, deleted, etc.).
+// Pattern: <tenant>.<workspace>.change.<entity>.>
+func (b *Bus) SubscribeEntity(ctx context.Context, entity string, handler func(context.Context, Envelope, ChangeNotification)) (Subscription, error) {
+	pattern := fmt.Sprintf("%s.%s.change.%s.>",
+		b.scope.Tenant, b.scope.Workspace, entity)
+	return b.SubscribeChanges(ctx, pattern, handler)
+}
+
+// SubscribeEntityID subscribes to all changes for a specific entity
+// instance within the bus's scope. Ideal for detail views that need
+// to refresh when the displayed record is mutated.
+// Pattern: <tenant>.<workspace>.change.<entity>.<entityID>.*
+func (b *Bus) SubscribeEntityID(ctx context.Context, entity, entityID string, handler func(context.Context, Envelope, ChangeNotification)) (Subscription, error) {
+	pattern := fmt.Sprintf("%s.%s.change.%s.%s.*",
+		b.scope.Tenant, b.scope.Workspace, entity, entityID)
+	return b.SubscribeChanges(ctx, pattern, handler)
+}
+
 // --- Topic Pattern Helpers ---
 
 // ChangePattern builds a scoped wildcard pattern for change subscriptions.

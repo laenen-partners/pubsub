@@ -2,6 +2,15 @@ package pubsub
 
 import "time"
 
+// Standard change notification actions.
+const (
+	ActionCreated  = "created"
+	ActionUpdated  = "updated"
+	ActionDeleted  = "deleted"
+	ActionArchived = "archived"
+	ActionRestored = "restored"
+)
+
 // Envelope is the standard wire format for all messages on the Bus.
 // Every published message — whether a change notification or a domain
 // event — is wrapped in an Envelope before being serialized to the

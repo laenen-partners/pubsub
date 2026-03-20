@@ -104,32 +104,89 @@ Wildcards work across all adapters:
 | `*` | Exactly one segment |
 | `>` | One or more remaining segments (must be last) |
 
+## Standard Actions
+
+The following action constants are provided for change notifications:
+
+```go
+pubsub.ActionCreated   // "created"
+pubsub.ActionUpdated   // "updated"
+pubsub.ActionDeleted   // "deleted"
+pubsub.ActionArchived  // "archived"
+pubsub.ActionRestored  // "restored"
+```
+
 ## Change Notifications
 
 Lightweight signals that an entity was mutated. Carry no domain data — consumers query the source of truth for current state.
 
-### Publish a Single Change
+### Notify Convenience Methods
+
+The simplest way to publish change notifications:
+
+```go
+// Single entity notifications
+bus.NotifyCreated(ctx, "user", "u-123")
+bus.NotifyUpdated(ctx, "user", "u-123")
+bus.NotifyDeleted(ctx, "user", "u-123")
+bus.NotifyArchived(ctx, "user", "u-123")
+bus.NotifyRestored(ctx, "user", "u-123")
+```
+
+### Batch Notifications
+
+Notify multiple entity IDs of the same type in one call:
+
+```go
+// Bulk import created 50 users
+bus.NotifyManyCreated(ctx, "user", []string{"u-1", "u-2", "u-3", ...})
+bus.NotifyManyUpdated(ctx, "user", []string{"u-1", "u-2"})
+bus.NotifyManyDeleted(ctx, "user", []string{"u-1", "u-2"})
+bus.NotifyManyArchived(ctx, "project", []string{"p-1", "p-2"})
+bus.NotifyManyRestored(ctx, "project", []string{"p-3"})
+```
+
+### Frontend Auto-Refresh (SSE Pattern)
+
+A common use case is bridging change notifications to SSE events for frontend auto-refresh. The `SubscribeEntity` and `SubscribeEntityID` methods map directly to list and detail views:
+
+```go
+// List view — refreshes when any user is created, updated, deleted, etc.
+sub, err := bus.SubscribeEntity(ctx, "user", func(ctx context.Context, env pubsub.Envelope, cn pubsub.ChangeNotification) {
+    // Push SSE event to the connected client
+    sse.Send(cn.Entity, cn.EntityID, cn.Action)
+})
+
+// Detail view — refreshes only when this specific user changes
+sub, err := bus.SubscribeEntityID(ctx, "user", "u-123", func(ctx context.Context, env pubsub.Envelope, cn pubsub.ChangeNotification) {
+    sse.Send(cn.Entity, cn.EntityID, cn.Action)
+})
+```
+
+### Publish a Single Change (Low-Level)
+
+For custom actions beyond the standard set:
 
 ```go
 err := bus.PublishChange(ctx, pubsub.ChangeNotification{
     Entity:   "user",
     EntityID: "u-123",
-    Action:   "updated",
+    Action:   "suspended",
 })
-// Publishes to: acme.engineering.change.user.u-123.updated
+// Publishes to: acme.engineering.change.user.u-123.suspended
 ```
 
 ### Publish Multiple Changes
 
 ```go
 err := bus.PublishChanges(ctx, []pubsub.ChangeNotification{
-    {Entity: "user", EntityID: "u-1", Action: "created"},
-    {Entity: "user", EntityID: "u-2", Action: "updated"},
-    {Entity: "user", EntityID: "u-3", Action: "deleted"},
+    {Entity: "user", EntityID: "u-1", Action: pubsub.ActionCreated},
+    {Entity: "user", EntityID: "u-2", Action: pubsub.ActionUpdated},
+    {Entity: "user", EntityID: "u-3", Action: pubsub.ActionDeleted},
 })
 ```
 
-### Subscribe to Changes
+### Subscribe with Pattern (Low-Level)
 
 ```go
 // All user updates in this tenant/workspace
@@ -138,14 +195,6 @@ sub, err := bus.SubscribeChanges(ctx, pattern, func(ctx context.Context, env pub
     fmt.Printf("User %s was %s (envelope ID: %s)\n", cn.EntityID, cn.Action, env.ID)
 })
 defer sub.Unsubscribe()
-```
-
-### Subscribe to Changes for a Specific Entity
-
-```go
-// Only changes for user u-123
-pattern := pubsub.ChangePattern("acme", "engineering", "user", "u-123", ">")
-sub, err := bus.SubscribeChanges(ctx, pattern, handler)
 ```
 
 ### Subscribe Across Tenants
