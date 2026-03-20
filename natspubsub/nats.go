@@ -2,6 +2,8 @@
 package natspubsub
 
 import (
+	"context"
+
 	"github.com/laenen-partners/pubsub"
 	"github.com/nats-io/nats.go"
 )
@@ -16,16 +18,16 @@ func New(conn *nats.Conn) *NatsPubSub {
 	return &NatsPubSub{conn: conn}
 }
 
-func (n *NatsPubSub) Publish(topic string, data []byte) error {
+func (n *NatsPubSub) Publish(_ context.Context, topic string, data []byte) error {
 	return n.conn.Publish(topic, data)
 }
 
-func (n *NatsPubSub) Subscribe(topic string, handler func([]byte)) (pubsub.Subscription, error) {
+func (n *NatsPubSub) Subscribe(_ context.Context, topic string, handler func([]byte)) (pubsub.Subscription, error) {
 	return n.conn.Subscribe(topic, func(msg *nats.Msg) {
 		handler(msg.Data)
 	})
 }
 
-func (n *NatsPubSub) Close() error {
+func (n *NatsPubSub) Close(_ context.Context) error {
 	return n.conn.Drain()
 }

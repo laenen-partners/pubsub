@@ -17,8 +17,6 @@ import (
 // RedisPubSub wraps a Redis client as a PubSub.
 type RedisPubSub struct {
 	client *redis.Client
-	ctx    context.Context
-	cancel context.CancelFunc
 
 	mu   sync.Mutex
 	subs []*redisSub
@@ -26,29 +24,26 @@ type RedisPubSub struct {
 
 // New creates a PubSub backed by a Redis client.
 func New(client *redis.Client) *RedisPubSub {
-	ctx, cancel := context.WithCancel(context.Background())
 	return &RedisPubSub{
 		client: client,
-		ctx:    ctx,
-		cancel: cancel,
 	}
 }
 
-func (r *RedisPubSub) Publish(topic string, data []byte) error {
-	return r.client.Publish(r.ctx, topic, data).Err()
+func (r *RedisPubSub) Publish(ctx context.Context, topic string, data []byte) error {
+	return r.client.Publish(ctx, topic, data).Err()
 }
 
-func (r *RedisPubSub) Subscribe(topic string, handler func([]byte)) (pubsub.Subscription, error) {
+func (r *RedisPubSub) Subscribe(ctx context.Context, topic string, handler func([]byte)) (pubsub.Subscription, error) {
 	var ps *redis.PubSub
 	if needsPattern(topic) {
 		pattern := translatePattern(topic)
-		ps = r.client.PSubscribe(r.ctx, pattern)
+		ps = r.client.PSubscribe(ctx, pattern)
 	} else {
-		ps = r.client.Subscribe(r.ctx, topic)
+		ps = r.client.Subscribe(ctx, topic)
 	}
 
 	// Wait for the subscription to be confirmed.
-	if _, err := ps.Receive(r.ctx); err != nil {
+	if _, err := ps.Receive(ctx); err != nil {
 		if err := ps.Close(); err != nil {
 			return nil, err
 		}
@@ -71,8 +66,7 @@ func (r *RedisPubSub) Subscribe(topic string, handler func([]byte)) (pubsub.Subs
 	return sub, nil
 }
 
-func (r *RedisPubSub) Close() error {
-	r.cancel()
+func (r *RedisPubSub) Close(_ context.Context) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, s := range r.subs {
