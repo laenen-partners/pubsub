@@ -4,6 +4,7 @@
 package chanpubsub
 
 import (
+	"context"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -31,7 +32,7 @@ func New() *ChanPubSub {
 
 // Publish sends data to all subscribers whose pattern matches the topic.
 // Handlers are called in separate goroutines.
-func (c *ChanPubSub) Publish(topic string, data []byte) error {
+func (c *ChanPubSub) Publish(_ context.Context, topic string, data []byte) error {
 	if c.closed.Load() {
 		return nil
 	}
@@ -55,7 +56,7 @@ func (c *ChanPubSub) Publish(topic string, data []byte) error {
 }
 
 // Subscribe registers a handler for topics matching the given pattern.
-func (c *ChanPubSub) Subscribe(topic string, handler func([]byte)) (pubsub.Subscription, error) {
+func (c *ChanPubSub) Subscribe(_ context.Context, topic string, handler func([]byte)) (pubsub.Subscription, error) {
 	id := c.nextID.Add(1)
 	c.mu.Lock()
 	c.subs[id] = &sub{pattern: topic, handler: handler}
@@ -64,7 +65,7 @@ func (c *ChanPubSub) Subscribe(topic string, handler func([]byte)) (pubsub.Subsc
 }
 
 // Close removes all subscriptions.
-func (c *ChanPubSub) Close() error {
+func (c *ChanPubSub) Close(_ context.Context) error {
 	c.closed.Store(true)
 	c.mu.Lock()
 	c.subs = make(map[uint64]*sub)

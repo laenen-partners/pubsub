@@ -1,6 +1,7 @@
 package chanpubsub
 
 import (
+	"context"
 	"sync"
 	"testing"
 	"time"
@@ -8,19 +9,20 @@ import (
 
 func TestExactMatch(t *testing.T) {
 	ps := New()
+	ctx := context.Background()
 	defer func() {
-		if err := ps.Close(); err != nil {
+		if err := ps.Close(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}()
 
 	got := make(chan string, 1)
-	_, err := ps.Subscribe("foo.bar", func(data []byte) { got <- string(data) })
+	_, err := ps.Subscribe(ctx, "foo.bar", func(data []byte) { got <- string(data) })
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if err := ps.Publish("foo.bar", []byte("hello")); err != nil {
+	if err := ps.Publish(ctx, "foo.bar", []byte("hello")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -36,19 +38,20 @@ func TestExactMatch(t *testing.T) {
 
 func TestNoMatch(t *testing.T) {
 	ps := New()
+	ctx := context.Background()
 	defer func() {
-		if err := ps.Close(); err != nil {
+		if err := ps.Close(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}()
 
 	got := make(chan struct{}, 1)
-	_, err := ps.Subscribe("foo.bar", func([]byte) { got <- struct{}{} })
+	_, err := ps.Subscribe(ctx, "foo.bar", func([]byte) { got <- struct{}{} })
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if err := ps.Publish("foo.baz", nil); err != nil {
+	if err := ps.Publish(ctx, "foo.baz", nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -62,27 +65,28 @@ func TestNoMatch(t *testing.T) {
 
 func TestWildcardStar(t *testing.T) {
 	ps := New()
+	ctx := context.Background()
 	defer func() {
-		if err := ps.Close(); err != nil {
+		if err := ps.Close(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}()
 
 	got := make(chan string, 2)
-	_, err := ps.Subscribe("foo.*", func(data []byte) { got <- string(data) })
+	_, err := ps.Subscribe(ctx, "foo.*", func(data []byte) { got <- string(data) })
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if err := ps.Publish("foo.bar", []byte("a")); err != nil {
+	if err := ps.Publish(ctx, "foo.bar", []byte("a")); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := ps.Publish("foo.baz", []byte("b")); err != nil {
+	if err := ps.Publish(ctx, "foo.baz", []byte("b")); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := ps.Publish("foo.bar.deep", []byte("nope")); err != nil { // should not match
+	if err := ps.Publish(ctx, "foo.bar.deep", []byte("nope")); err != nil { // should not match
 		t.Fatal(err)
 	}
 
@@ -109,25 +113,26 @@ func TestWildcardStar(t *testing.T) {
 
 func TestWildcardGt(t *testing.T) {
 	ps := New()
+	ctx := context.Background()
 	defer func() {
-		if err := ps.Close(); err != nil {
+		if err := ps.Close(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}()
 
 	got := make(chan string, 3)
-	_, err := ps.Subscribe("foo.>", func(data []byte) { got <- string(data) })
+	_, err := ps.Subscribe(ctx, "foo.>", func(data []byte) { got <- string(data) })
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if err := ps.Publish("foo.bar", []byte("a")); err != nil {
+	if err := ps.Publish(ctx, "foo.bar", []byte("a")); err != nil {
 		t.Fatal(err)
 	}
-	if err := ps.Publish("foo.bar.baz", []byte("b")); err != nil {
+	if err := ps.Publish(ctx, "foo.bar.baz", []byte("b")); err != nil {
 		t.Fatal(err)
 	}
-	if err := ps.Publish("foo.x.y.z", []byte("c")); err != nil {
+	if err := ps.Publish(ctx, "foo.x.y.z", []byte("c")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -142,8 +147,9 @@ func TestWildcardGt(t *testing.T) {
 
 func TestFanOut(t *testing.T) {
 	ps := New()
+	ctx := context.Background()
 	defer func() {
-		if err := ps.Close(); err != nil {
+		if err := ps.Close(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}()
@@ -151,7 +157,7 @@ func TestFanOut(t *testing.T) {
 	var mu sync.Mutex
 	counts := map[string]int{}
 
-	_, err := ps.Subscribe("topic", func([]byte) {
+	_, err := ps.Subscribe(ctx, "topic", func([]byte) {
 		mu.Lock()
 		counts["a"]++
 		mu.Unlock()
@@ -160,7 +166,7 @@ func TestFanOut(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = ps.Subscribe("topic", func([]byte) {
+	_, err = ps.Subscribe(ctx, "topic", func([]byte) {
 		mu.Lock()
 		counts["b"]++
 		mu.Unlock()
@@ -169,7 +175,7 @@ func TestFanOut(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := ps.Publish("topic", nil); err != nil {
+	if err := ps.Publish(ctx, "topic", nil); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(100 * time.Millisecond)
@@ -183,14 +189,15 @@ func TestFanOut(t *testing.T) {
 
 func TestUnsubscribe(t *testing.T) {
 	ps := New()
+	ctx := context.Background()
 	defer func() {
-		if err := ps.Close(); err != nil {
+		if err := ps.Close(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}()
 
 	got := make(chan struct{}, 1)
-	sub, err := ps.Subscribe("topic", func([]byte) { got <- struct{}{} })
+	sub, err := ps.Subscribe(ctx, "topic", func([]byte) { got <- struct{}{} })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +208,7 @@ func TestUnsubscribe(t *testing.T) {
 	}
 	time.Sleep(100 * time.Millisecond)
 
-	if err := ps.Publish("topic", nil); err != nil {
+	if err := ps.Publish(ctx, "topic", nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -214,13 +221,14 @@ func TestUnsubscribe(t *testing.T) {
 
 func TestUnsubscribeIdempotent(t *testing.T) {
 	ps := New()
+	ctx := context.Background()
 	defer func() {
-		if err := ps.Close(); err != nil {
+		if err := ps.Close(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}()
 
-	sub, _ := ps.Subscribe("topic", func([]byte) {})
+	sub, _ := ps.Subscribe(ctx, "topic", func([]byte) {})
 	if err := sub.Unsubscribe(); err != nil {
 		t.Fatal(err)
 	}
@@ -231,18 +239,19 @@ func TestUnsubscribeIdempotent(t *testing.T) {
 
 func TestCloseStopsDelivery(t *testing.T) {
 	ps := New()
+	ctx := context.Background()
 
 	got := make(chan struct{}, 1)
-	_, err := ps.Subscribe("topic", func([]byte) { got <- struct{}{} })
+	_, err := ps.Subscribe(ctx, "topic", func([]byte) { got <- struct{}{} })
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if err := ps.Close(); err != nil {
+	if err := ps.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := ps.Publish("topic", nil); err != nil {
+	if err := ps.Publish(ctx, "topic", nil); err != nil {
 		t.Fatal(err)
 	}
 

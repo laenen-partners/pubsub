@@ -46,7 +46,7 @@ func TestSuite(t *testing.T) {
 
 	ps := redispubsub.New(client)
 	t.Cleanup(func() {
-		if err := ps.Close(); err != nil {
+		if err := ps.Close(ctx); err != nil {
 			t.Errorf("closing Redis pubsub: %v", err)
 		}
 	})

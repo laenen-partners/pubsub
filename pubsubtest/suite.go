@@ -3,6 +3,7 @@
 package pubsubtest
 
 import (
+	"context"
 	"sync"
 	"testing"
 	"time"
@@ -15,9 +16,11 @@ import (
 func RunSuite(t *testing.T, ps pubsub.PubSub) {
 	t.Helper()
 
+	ctx := context.Background()
+
 	t.Run("ExactPublishSubscribe", func(t *testing.T) {
 		got := make(chan string, 1)
-		sub, err := ps.Subscribe("suite.exact.topic", func(data []byte) {
+		sub, err := ps.Subscribe(ctx, "suite.exact.topic", func(data []byte) {
 			got <- string(data)
 		})
 		if err != nil {
@@ -31,7 +34,7 @@ func RunSuite(t *testing.T, ps pubsub.PubSub) {
 
 		time.Sleep(100 * time.Millisecond)
 
-		if err := ps.Publish("suite.exact.topic", []byte("hello")); err != nil {
+		if err := ps.Publish(ctx, "suite.exact.topic", []byte("hello")); err != nil {
 			t.Fatal(err)
 		}
 
@@ -47,7 +50,7 @@ func RunSuite(t *testing.T, ps pubsub.PubSub) {
 
 	t.Run("WildcardStar", func(t *testing.T) {
 		got := make(chan string, 2)
-		sub, err := ps.Subscribe("suite.wild.*", func(data []byte) {
+		sub, err := ps.Subscribe(ctx, "suite.wild.*", func(data []byte) {
 			got <- string(data)
 		})
 		if err != nil {
@@ -61,10 +64,10 @@ func RunSuite(t *testing.T, ps pubsub.PubSub) {
 
 		time.Sleep(100 * time.Millisecond)
 
-		if err := ps.Publish("suite.wild.one", []byte("a")); err != nil {
+		if err := ps.Publish(ctx, "suite.wild.one", []byte("a")); err != nil {
 			t.Fatal(err)
 		}
-		if err := ps.Publish("suite.wild.two", []byte("b")); err != nil {
+		if err := ps.Publish(ctx, "suite.wild.two", []byte("b")); err != nil {
 			t.Fatal(err)
 		}
 
@@ -79,7 +82,7 @@ func RunSuite(t *testing.T, ps pubsub.PubSub) {
 
 	t.Run("WildcardGt", func(t *testing.T) {
 		got := make(chan string, 3)
-		sub, err := ps.Subscribe("suite.gt.>", func(data []byte) {
+		sub, err := ps.Subscribe(ctx, "suite.gt.>", func(data []byte) {
 			got <- string(data)
 		})
 		if err != nil {
@@ -93,13 +96,13 @@ func RunSuite(t *testing.T, ps pubsub.PubSub) {
 
 		time.Sleep(100 * time.Millisecond)
 
-		if err := ps.Publish("suite.gt.a", []byte("1")); err != nil {
+		if err := ps.Publish(ctx, "suite.gt.a", []byte("1")); err != nil {
 			t.Fatal(err)
 		}
-		if err := ps.Publish("suite.gt.a.b", []byte("2")); err != nil {
+		if err := ps.Publish(ctx, "suite.gt.a.b", []byte("2")); err != nil {
 			t.Fatal(err)
 		}
-		if err := ps.Publish("suite.gt.a.b.c", []byte("3")); err != nil {
+		if err := ps.Publish(ctx, "suite.gt.a.b.c", []byte("3")); err != nil {
 			t.Fatal(err)
 		}
 
@@ -114,7 +117,7 @@ func RunSuite(t *testing.T, ps pubsub.PubSub) {
 
 	t.Run("NoMatchDifferentTopic", func(t *testing.T) {
 		got := make(chan struct{}, 1)
-		sub, err := ps.Subscribe("suite.nomatch.a", func([]byte) {
+		sub, err := ps.Subscribe(ctx, "suite.nomatch.a", func([]byte) {
 			got <- struct{}{}
 		})
 		if err != nil {
@@ -128,7 +131,7 @@ func RunSuite(t *testing.T, ps pubsub.PubSub) {
 
 		time.Sleep(100 * time.Millisecond)
 
-		if err := ps.Publish("suite.nomatch.b", nil); err != nil {
+		if err := ps.Publish(ctx, "suite.nomatch.b", nil); err != nil {
 			t.Fatal(err)
 		}
 
@@ -143,7 +146,7 @@ func RunSuite(t *testing.T, ps pubsub.PubSub) {
 		var mu sync.Mutex
 		counts := map[string]int{}
 
-		sub1, _ := ps.Subscribe("suite.fanout.topic", func([]byte) {
+		sub1, _ := ps.Subscribe(ctx, "suite.fanout.topic", func([]byte) {
 			mu.Lock()
 			counts["a"]++
 			mu.Unlock()
@@ -154,7 +157,7 @@ func RunSuite(t *testing.T, ps pubsub.PubSub) {
 			}
 		}()
 
-		sub2, _ := ps.Subscribe("suite.fanout.topic", func([]byte) {
+		sub2, _ := ps.Subscribe(ctx, "suite.fanout.topic", func([]byte) {
 			mu.Lock()
 			counts["b"]++
 			mu.Unlock()
@@ -167,7 +170,7 @@ func RunSuite(t *testing.T, ps pubsub.PubSub) {
 
 		time.Sleep(100 * time.Millisecond)
 
-		if err := ps.Publish("suite.fanout.topic", nil); err != nil {
+		if err := ps.Publish(ctx, "suite.fanout.topic", nil); err != nil {
 			t.Fatal(err)
 		}
 
@@ -182,7 +185,7 @@ func RunSuite(t *testing.T, ps pubsub.PubSub) {
 
 	t.Run("Unsubscribe", func(t *testing.T) {
 		got := make(chan struct{}, 1)
-		sub, _ := ps.Subscribe("suite.unsub.topic", func([]byte) {
+		sub, _ := ps.Subscribe(ctx, "suite.unsub.topic", func([]byte) {
 			got <- struct{}{}
 		})
 
@@ -192,7 +195,7 @@ func RunSuite(t *testing.T, ps pubsub.PubSub) {
 		}
 		time.Sleep(100 * time.Millisecond)
 
-		if err := ps.Publish("suite.unsub.topic", nil); err != nil {
+		if err := ps.Publish(ctx, "suite.unsub.topic", nil); err != nil {
 			t.Fatal(err)
 		}
 
