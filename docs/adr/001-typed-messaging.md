@@ -78,6 +78,17 @@ type Scope struct {
 bus := pubsub.NewBus(ps, "order-service", pubsub.WithScope("acme", "engineering"))
 ```
 
+Scope can also be extracted from any `ScopeProvider` (e.g., `identity.Context`):
+
+```go
+type ScopeProvider interface {
+    TenantID() string
+    WorkspaceID() string
+}
+
+bus := pubsub.NewBus(ps, "order-service", pubsub.WithScopeFrom(identityCtx))
+```
+
 The `Bus` automatically prefixes all published topics with the configured scope and provides convenience methods for both change notifications and domain events.
 
 ### 4. Change Notifications
@@ -92,16 +103,52 @@ type ChangeNotification struct {
 }
 ```
 
-Bus methods:
+Standard action constants are provided:
+
+```go
+ActionCreated, ActionUpdated, ActionDeleted, ActionArchived, ActionRestored
+```
+
+Bus methods (low-level):
 
 - `PublishChange(ctx, ChangeNotification) error`
 - `PublishChanges(ctx, []ChangeNotification) error`
 - `SubscribeChanges(ctx, pattern, handler) (Subscription, error)`
 - `SubscribeManyChanges(ctx, []pattern, handler) ([]Subscription, error)`
 
+Convenience methods (standard CRUD):
+
+- `NotifyCreated(ctx, entity, entityID) error`
+- `NotifyUpdated(ctx, entity, entityID) error`
+- `NotifyDeleted(ctx, entity, entityID) error`
+- `NotifyArchived(ctx, entity, entityID) error`
+- `NotifyRestored(ctx, entity, entityID) error`
+- `NotifyManyCreated(ctx, entity, []entityID) error` (and Updated/Deleted/Archived/Restored variants)
+
+Subscribe helpers for frontend auto-refresh patterns (SSE):
+
+- `SubscribeEntity(ctx, entity, handler)` — all changes for an entity type (list views)
+- `SubscribeEntityID(ctx, entity, entityID, handler)` — changes for a specific record (detail views)
+
 Change notifications intentionally carry no domain data. Consumers query the source of truth if they need the current entity state.
 
-### 5. Domain Events via Generic Functions
+### 5. Queue Subscribe (Competing Consumers)
+
+The `PubSub` interface includes `QueueSubscribe(ctx, topic, group, handler)` for competing-consumer patterns. Only one member of a named group receives each message.
+
+- **NATS** — uses native queue groups (`conn.QueueSubscribe`).
+- **Redis** — falls back to regular `Subscribe` (Redis Pub/Sub has no queue group concept; use Redis Streams for true competing consumers).
+- **Channels** — falls back to regular `Subscribe` (single-process, no queue isolation needed).
+
+Bus-level convenience:
+
+- `QueueSubscribeChanges(ctx, pattern, group, handler)`
+- `QueueSubscribeEntity(ctx, entity, group, handler)`
+- `QueueSubscribeEntityID(ctx, entity, entityID, group, handler)`
+- `QueueSubscribeEvent[T](ctx, bus, pattern, group, handler)`
+
+### 6. Domain Events via Generic Functions
+
 
 Go does not allow type parameters on methods. Domain event helpers are therefore package-level generic functions:
 
@@ -114,7 +161,7 @@ SubscribeManyEvents[T any](ctx, bus, []topic, handler) ([]Subscription, error)
 
 The constraint is `any` rather than a custom interface. This follows the Go standard library pattern (`encoding/json` operates on `any`) and avoids limiting adoption. Runtime serialization errors surface at publish/subscribe time.
 
-### 6. JSON as the Default Codec
+### 7. JSON as the Default Codec
 
 JSON is the initial and only serialization format. A pluggable `Codec` interface is not introduced at this stage to avoid premature abstraction. When Protocol Buffers or another format is needed, the marshaling logic in the `Bus` helpers can be swapped or extended.
 

@@ -66,6 +66,12 @@ func (r *RedisPubSub) Subscribe(ctx context.Context, topic string, handler func(
 	return sub, nil
 }
 
+// QueueSubscribe falls back to regular Subscribe. Redis Pub/Sub does not
+// support queue groups natively; use Redis Streams for competing consumers.
+func (r *RedisPubSub) QueueSubscribe(ctx context.Context, topic string, _ string, handler func([]byte)) (pubsub.Subscription, error) {
+	return r.Subscribe(ctx, topic, handler)
+}
+
 func (r *RedisPubSub) Close(_ context.Context) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()

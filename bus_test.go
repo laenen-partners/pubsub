@@ -45,6 +45,10 @@ func (f *failingPubSub) Subscribe(ctx context.Context, topic string, handler fun
 	return f.inner.Subscribe(ctx, topic, handler)
 }
 
+func (f *failingPubSub) QueueSubscribe(ctx context.Context, topic string, group string, handler func([]byte)) (pubsub.Subscription, error) {
+	return f.Subscribe(ctx, topic, handler)
+}
+
 func (f *failingPubSub) Close(ctx context.Context) error {
 	return f.inner.Close(ctx)
 }
@@ -526,6 +530,120 @@ func TestSubscribeManyEventsRollbackOnError(t *testing.T) {
 	}, func(_ context.Context, _ pubsub.Envelope, _ OrderPlaced) {})
 	if err == nil {
 		t.Fatal("expected error from SubscribeManyEvents")
+	}
+}
+
+func TestQueueSubscribeChanges(t *testing.T) {
+	bus := newTestBus()
+	ctx := context.Background()
+	defer bus.Close(ctx)
+
+	got := make(chan pubsub.ChangeNotification, 1)
+	pattern := pubsub.ChangePattern("acme", "engineering", "user", "*", "updated")
+	sub, err := bus.QueueSubscribeChanges(ctx, pattern, "worker-group", func(_ context.Context, _ pubsub.Envelope, cn pubsub.ChangeNotification) {
+		got <- cn
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sub.Unsubscribe()
+
+	time.Sleep(50 * time.Millisecond)
+
+	bus.NotifyUpdated(ctx, "user", "u-1")
+
+	select {
+	case cn := <-got:
+		if cn.Action != pubsub.ActionUpdated || cn.EntityID != "u-1" {
+			t.Errorf("unexpected: %+v", cn)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout")
+	}
+}
+
+func TestQueueSubscribeEntity(t *testing.T) {
+	bus := newTestBus()
+	ctx := context.Background()
+	defer bus.Close(ctx)
+
+	got := make(chan pubsub.ChangeNotification, 1)
+	sub, err := bus.QueueSubscribeEntity(ctx, "order", "order-workers", func(_ context.Context, _ pubsub.Envelope, cn pubsub.ChangeNotification) {
+		got <- cn
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sub.Unsubscribe()
+
+	time.Sleep(50 * time.Millisecond)
+
+	bus.NotifyCreated(ctx, "order", "o-1")
+
+	select {
+	case cn := <-got:
+		if cn.Entity != "order" || cn.EntityID != "o-1" {
+			t.Errorf("unexpected: %+v", cn)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout")
+	}
+}
+
+func TestQueueSubscribeEntityID(t *testing.T) {
+	bus := newTestBus()
+	ctx := context.Background()
+	defer bus.Close(ctx)
+
+	got := make(chan pubsub.ChangeNotification, 1)
+	sub, err := bus.QueueSubscribeEntityID(ctx, "user", "u-5", "detail-workers", func(_ context.Context, _ pubsub.Envelope, cn pubsub.ChangeNotification) {
+		got <- cn
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sub.Unsubscribe()
+
+	time.Sleep(50 * time.Millisecond)
+
+	bus.NotifyUpdated(ctx, "user", "u-5")
+
+	select {
+	case cn := <-got:
+		if cn.EntityID != "u-5" {
+			t.Errorf("unexpected: %+v", cn)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout")
+	}
+}
+
+func TestQueueSubscribeEvent(t *testing.T) {
+	bus := newTestBus()
+	ctx := context.Background()
+	defer bus.Close(ctx)
+
+	got := make(chan OrderPlaced, 1)
+	pattern := pubsub.EventPattern("acme", "engineering", "order", "placed")
+	sub, err := pubsub.QueueSubscribeEvent(ctx, bus, pattern, "order-processors", func(_ context.Context, _ pubsub.Envelope, e OrderPlaced) {
+		got <- e
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sub.Unsubscribe()
+
+	time.Sleep(50 * time.Millisecond)
+
+	pubsub.PublishEvent(ctx, bus, "order", "placed", OrderPlaced{OrderID: "o-99", Amount: 42.0})
+
+	select {
+	case e := <-got:
+		if e.OrderID != "o-99" || e.Amount != 42.0 {
+			t.Errorf("unexpected: %+v", e)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout")
 	}
 }
 

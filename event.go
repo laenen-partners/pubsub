@@ -46,6 +46,22 @@ func SubscribeEvent[T any](ctx context.Context, b *Bus, pattern string, handler 
 	})
 }
 
+// QueueSubscribeEvent subscribes to an event topic as part of a named
+// consumer group. Only one member of the group receives each message.
+func QueueSubscribeEvent[T any](ctx context.Context, b *Bus, pattern, group string, handler func(context.Context, Envelope, T)) (Subscription, error) {
+	return b.ps.QueueSubscribe(ctx, pattern, group, func(data []byte) {
+		var env Envelope
+		if err := json.Unmarshal(data, &env); err != nil {
+			return
+		}
+		var event T
+		if err := json.Unmarshal(env.Data, &event); err != nil {
+			return
+		}
+		handler(ctx, env, event)
+	})
+}
+
 // SubscribeManyEvents subscribes to multiple event topic patterns,
 // routing all matches to a single handler. Returns all subscriptions.
 func SubscribeManyEvents[T any](ctx context.Context, b *Bus, patterns []string, handler func(context.Context, Envelope, T)) ([]Subscription, error) {

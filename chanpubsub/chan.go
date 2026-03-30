@@ -64,6 +64,12 @@ func (c *ChanPubSub) Subscribe(_ context.Context, topic string, handler func([]b
 	return &chanSub{ps: c, id: id}, nil
 }
 
+// QueueSubscribe falls back to regular Subscribe in the in-process adapter.
+// There is no queue group isolation in a single process.
+func (c *ChanPubSub) QueueSubscribe(_ context.Context, topic string, _ string, handler func([]byte)) (pubsub.Subscription, error) {
+	return c.Subscribe(context.Background(), topic, handler)
+}
+
 // Close removes all subscriptions.
 func (c *ChanPubSub) Close(_ context.Context) error {
 	c.closed.Store(true)

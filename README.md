@@ -239,6 +239,41 @@ defer func() {
 }()
 ```
 
+## Queue Subscribe (Competing Consumers)
+
+For work-queue patterns where only one consumer in a group should process each message, use queue subscribe. NATS uses native queue groups; Redis and channel adapters fall back to regular subscribe.
+
+### Queue Subscribe for Changes
+
+```go
+// Only one worker in "indexer" group processes each user change
+sub, err := bus.QueueSubscribeEntity(ctx, "user", "indexer", func(ctx context.Context, env pubsub.Envelope, cn pubsub.ChangeNotification) {
+    reindexUser(cn.EntityID)
+})
+```
+
+### Queue Subscribe for a Specific Entity ID
+
+```go
+sub, err := bus.QueueSubscribeEntityID(ctx, "order", "o-123", "order-processors", handler)
+```
+
+### Queue Subscribe with Pattern
+
+```go
+pattern := pubsub.ChangePattern("acme", "*", "user", "*", "created")
+sub, err := bus.QueueSubscribeChanges(ctx, pattern, "welcome-email", handler)
+```
+
+### Queue Subscribe for Events
+
+```go
+pattern := pubsub.EventPattern("acme", "engineering", "order", "placed")
+sub, err := pubsub.QueueSubscribeEvent(ctx, bus, pattern, "fulfillment", func(ctx context.Context, env pubsub.Envelope, e OrderPlaced) {
+    startFulfillment(e.OrderID)
+})
+```
+
 ## Domain Events
 
 Typed messages carrying a serialized payload. Define your event types as plain Go structs:

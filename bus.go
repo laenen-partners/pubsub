@@ -134,6 +134,40 @@ func (b *Bus) SubscribeManyChanges(ctx context.Context, patterns []string, handl
 	return subs, nil
 }
 
+// --- Queue Subscribe (Competing Consumers) ---
+
+// QueueSubscribeChanges subscribes to change notifications as part of a
+// named consumer group. Only one member of the group receives each message.
+func (b *Bus) QueueSubscribeChanges(ctx context.Context, pattern, group string, handler func(context.Context, Envelope, ChangeNotification)) (Subscription, error) {
+	return b.ps.QueueSubscribe(ctx, pattern, group, func(data []byte) {
+		var env Envelope
+		if err := json.Unmarshal(data, &env); err != nil {
+			return
+		}
+		var cn ChangeNotification
+		if err := json.Unmarshal(env.Data, &cn); err != nil {
+			return
+		}
+		handler(ctx, env, cn)
+	})
+}
+
+// QueueSubscribeEntity subscribes to all changes for an entity type
+// as part of a named consumer group within the bus's scope.
+func (b *Bus) QueueSubscribeEntity(ctx context.Context, entity, group string, handler func(context.Context, Envelope, ChangeNotification)) (Subscription, error) {
+	pattern := fmt.Sprintf("%s.%s.change.%s.>",
+		b.scope.Tenant, b.scope.Workspace, entity)
+	return b.QueueSubscribeChanges(ctx, pattern, group, handler)
+}
+
+// QueueSubscribeEntityID subscribes to all changes for a specific entity
+// instance as part of a named consumer group within the bus's scope.
+func (b *Bus) QueueSubscribeEntityID(ctx context.Context, entity, entityID, group string, handler func(context.Context, Envelope, ChangeNotification)) (Subscription, error) {
+	pattern := fmt.Sprintf("%s.%s.change.%s.%s.*",
+		b.scope.Tenant, b.scope.Workspace, entity, entityID)
+	return b.QueueSubscribeChanges(ctx, pattern, group, handler)
+}
+
 // --- Notify Convenience Methods ---
 
 // NotifyCreated publishes a change notification with ActionCreated.

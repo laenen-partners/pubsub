@@ -28,6 +28,12 @@ func (n *NatsPubSub) Subscribe(_ context.Context, topic string, handler func([]b
 	})
 }
 
+func (n *NatsPubSub) QueueSubscribe(_ context.Context, topic string, group string, handler func([]byte)) (pubsub.Subscription, error) {
+	return n.conn.QueueSubscribe(topic, group, func(msg *nats.Msg) {
+		handler(msg.Data)
+	})
+}
+
 func (n *NatsPubSub) Close(_ context.Context) error {
 	return n.conn.Drain()
 }

@@ -183,6 +183,36 @@ func RunSuite(t *testing.T, ps pubsub.PubSub) {
 		}
 	})
 
+	t.Run("QueueSubscribe", func(t *testing.T) {
+		got := make(chan string, 1)
+		sub, err := ps.QueueSubscribe(ctx, "suite.queue.topic", "grp1", func(data []byte) {
+			got <- string(data)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := sub.Unsubscribe(); err != nil {
+				t.Fatal(err)
+			}
+		}()
+
+		time.Sleep(100 * time.Millisecond)
+
+		if err := ps.Publish(ctx, "suite.queue.topic", []byte("queued")); err != nil {
+			t.Fatal(err)
+		}
+
+		select {
+		case v := <-got:
+			if v != "queued" {
+				t.Errorf("got %q, want %q", v, "queued")
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("timeout waiting for queue message")
+		}
+	})
+
 	t.Run("Unsubscribe", func(t *testing.T) {
 		got := make(chan struct{}, 1)
 		sub, _ := ps.Subscribe(ctx, "suite.unsub.topic", func([]byte) {
